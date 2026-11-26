@@ -1,0 +1,13 @@
+{
+  "id": "logcat_collector",
+  "name": "Android Logcat Collector",
+  "platforms": ["android"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    { "key": "lines", "type": "number", "required": false, "default": 100 },
+    { "key": "tag", "type": "string", "required": false, "default": "" },
+    { "key": "output", "type": "path", "required": false, "default": "logcat.txt" }
+  ],
+  "outputs": ["log_stream", "files"]
+}

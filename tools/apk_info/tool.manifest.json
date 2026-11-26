@@ -1,0 +1,12 @@
+{
+  "id": "apk_info",
+  "name": "APK Info Extractor",
+  "platforms": ["android"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    { "key": "apk", "type": "path", "required": true },
+    { "key": "output", "type": "path", "required": false, "default": "apk_info.json" }
+  ],
+  "outputs": ["log_stream", "files"]
+}
