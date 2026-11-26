@@ -1,0 +1,10 @@
+﻿.venv/
+pycache/
+*.pyc
+node_modules/
+.next/
+.env
+sandbox/*
+!sandbox/.gitkeep
+.DS_Store
+.vscode/
