@@ -1,0 +1,12 @@
+{
+  "id": "apk_permission_analyzer",
+  "name": "APK Permission Risk Analyzer",
+  "platforms": ["android"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    { "key": "apk", "type": "path", "required": true },
+    { "key": "output", "type": "path", "required": false, "default": "permission_analysis.json" }
+  ],
+  "outputs": ["log_stream", "files"]
+}

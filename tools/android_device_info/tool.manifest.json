@@ -1,0 +1,11 @@
+{
+  "id": "android_device_info",
+  "name": "Android Device Info Collector",
+  "platforms": ["android"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    { "key": "output", "type": "path", "required": false, "default": "device_info.json" }
+  ],
+  "outputs": ["log_stream", "files"]
+}
