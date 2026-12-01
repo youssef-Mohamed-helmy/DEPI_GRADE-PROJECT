@@ -1,0 +1,14 @@
+{
+  "id": "dummy_echo",
+  "name": "Dummy Echo",
+  "platforms": ["windows", "linux", "android"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    { "key": "count", "type": "number", "required": false, "default": 5 },
+    { "key": "delay", "type": "number", "required": false, "default": 0.2 },
+    { "key": "fail", "type": "bool", "required": false, "default": false },
+    { "key": "output", "type": "path", "required": false, "default": "dummy.txt" }
+  ],
+  "outputs": ["log_stream", "files"]
+}
