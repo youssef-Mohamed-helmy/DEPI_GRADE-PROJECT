@@ -1,20 +1,28 @@
+import asyncio
 import json
+import os
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from process_manager import ProcessManager
+from pydantic import BaseModel
+
+from sandbox import ROOT, ParamError
+
+ALLOWED_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
+TOOLS_DIR = Path(os.environ.get("RUNNER_TOOLS_DIR", ROOT / "tools"))
+PLATFORMS = {"windows", "linux", "android"}
 
 app = FastAPI(title="Tool Orchestrator Runner")
-
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-ROOT = Path(__file__).resolve().parent.parent
-TOOLS_DIR = ROOT / "tools"
+manager = ProcessManager(TOOLS_DIR)
 
 
 def load_manifests():
@@ -29,6 +37,23 @@ def load_manifests():
     return manifests
 
 
+class ToolRequest(BaseModel):
+    id: str
+    params: dict = {}
+
+
+class RunRequest(BaseModel):
+    platform: str
+    tools: list[ToolRequest]
+
+
+def get_run_or_404(run_id: str):
+    run = manager.runs.get(run_id)
+    if run is None:
+        raise HTTPException(404, "Run not found")
+    return run
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -40,3 +65,78 @@ def list_tools(platform: str | None = None):
     if platform:
         tools = [t for t in tools if platform in t.get("platforms", [])]
     return tools
+
+
+@app.post("/runs", status_code=201)
+def create_run(req: RunRequest):
+    if req.platform not in PLATFORMS:
+        raise HTTPException(400, f"Unknown platform: {req.platform}")
+    if not req.tools:
+        raise HTTPException(400, "No tools selected")
+    known = {m["id"]: m for m in load_manifests()}
+    for t in req.tools:
+        manifest = known.get(t.id)
+        if manifest is None:
+            raise HTTPException(400, f"Unknown tool: {t.id}")
+        if req.platform not in manifest.get("platforms", []):
+            raise HTTPException(400, f"{t.id} does not support {req.platform}")
+    try:
+        run = manager.start_run(req.platform, req.tools, known)
+    except ParamError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"run_id": run.run_id}
+
+
+@app.get("/runs/{run_id}")
+def get_run(run_id: str):
+    return get_run_or_404(run_id).to_dict()
+
+
+@app.post("/runs/{run_id}/stop")
+def stop_run(run_id: str):
+    get_run_or_404(run_id)
+    return manager.stop_run(run_id).to_dict()
+
+
+@app.get("/runs/{run_id}/artifacts")
+def list_artifacts(run_id: str):
+    run = get_run_or_404(run_id)
+    return [
+        {"tool_id": tid, "name": name, "size": path.stat().st_size}
+        for (tid, name), path in run.files.items()
+    ]
+
+
+@app.get("/runs/{run_id}/artifacts/{tool_id}/{name:path}")
+def download_artifact(run_id: str, tool_id: str, name: str):
+    run = get_run_or_404(run_id)
+    path = run.files.get((tool_id, name))  # only files we recorded can be served
+    if path is None or not path.is_file():
+        raise HTTPException(404, "Artifact not found")
+    return FileResponse(path, filename=Path(name).name)
+
+
+@app.websocket("/ws/runs/{run_id}")
+async def run_events(ws: WebSocket, run_id: str):
+    origin = ws.headers.get("origin")
+    if origin and origin not in ALLOWED_ORIGINS:  # CORS does not cover WebSockets
+        await ws.close(code=4403)
+        return
+    await ws.accept()
+    run = manager.runs.get(run_id)
+    if run is None:
+        await ws.close(code=4404)
+        return
+    sent = 0
+    try:
+        while True:  # replays history, so late joiners see everything
+            batch = run.events[sent:]
+            for event in batch:
+                await ws.send_json(event)
+            sent += len(batch)
+            if run.finished.is_set() and sent >= len(run.events):
+                break
+            await asyncio.sleep(0.1)
+    except WebSocketDisconnect:
+        return
+    await ws.close()
