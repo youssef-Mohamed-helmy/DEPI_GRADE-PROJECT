@@ -1,0 +1,16 @@
+{
+  "id": "sysinfo_windows",
+  "name": "Windows System Info Collector",
+  "platforms": ["windows"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    {
+      "key": "output",
+      "type": "path",
+      "required": false,
+      "default": "sysinfo.json"
+    }
+  ],
+  "outputs": ["log_stream", "files"]
+}

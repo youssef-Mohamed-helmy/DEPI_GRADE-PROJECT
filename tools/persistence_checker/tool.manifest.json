@@ -1,0 +1,22 @@
+{
+  "id": "persistence_checker",
+  "name": "Windows Persistence Checker",
+  "platforms": ["windows"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    {
+      "key": "sections",
+      "type": "string",
+      "required": false,
+      "default": "registry,tasks,startup"
+    },
+    {
+      "key": "output",
+      "type": "path",
+      "required": false,
+      "default": "persistence.json"
+    }
+  ],
+  "outputs": ["log_stream", "files"]
+}

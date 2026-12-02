@@ -1,0 +1,22 @@
+{
+  "id": "process_lister",
+  "name": "Windows Process Lister",
+  "platforms": ["windows"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    {
+      "key": "hash",
+      "type": "bool",
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "output",
+      "type": "path",
+      "required": false,
+      "default": "processes.json"
+    }
+  ],
+  "outputs": ["log_stream", "files"]
+}
