@@ -1,0 +1,13 @@
+{
+  "id": "python_listener",
+  "name": "Local TCP/UDP Detection Listener",
+  "platforms": ["windows", "linux"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    {"key": "port", "type": "number", "default": 4444},
+    {"key": "protocol", "type": "string", "default": "tcp", "choices": ["tcp", "udp"]},
+    {"key": "duration", "type": "number", "default": 30}
+  ],
+  "outputs": ["log_stream", "files"]
+}

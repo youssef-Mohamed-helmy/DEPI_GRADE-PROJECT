@@ -1,0 +1,12 @@
+{
+  "id": "zip_packager",
+  "name": "Sandbox Directory ZIP Packager",
+  "platforms": ["windows", "linux"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    {"key": "source_dir", "type": "path", "required": true},
+    {"key": "output_name", "type": "string", "required": true}
+  ],
+  "outputs": ["log_stream", "files"]
+}
