@@ -1,16 +1,16 @@
 ﻿# Modular Tool Orchestrator
 Local-first web platform for running code-built security tools.
 
-## Setup
-python3 -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+## Setup and Run (Python 3.10+)
 
-## Folder owners
-- frontend/ -> Mostafa Abu Shawq
-- runner/ -> Mohamed Ashraf
-- .github/, tests/ -> Mostafa Mamdouh
-- tools/file_encryptor, python_listener, device_info_collector, zip_packager -> Youssef
-- tools/apk_*, logcat_collector, android_device_info -> Kerolos
-- tools/sysinfo_windows, process_lister, persistence_checker, network_conn_checker -> Abbas
-- docs/ -> Mohamed Ashraf + Mostafa Mamdouh
+Install both `requirements.txt` and `runner/requirements.txt` into the same virtual environment:
+
+### Windows (PowerShell)
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r runner\requirements.txt
+$env:PERSON4_ENCRYPTOR_KEY = "<local-test-passphrase>"
+Push-Location .\runner
+& "..\.venv\Scripts\python.exe" -m uvicorn main:app --host 127.0.0.1 --port 8000

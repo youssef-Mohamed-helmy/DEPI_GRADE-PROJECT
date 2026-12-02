@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from process_manager import ProcessManager
 from pydantic import BaseModel
 
-from sandbox import ROOT, ParamError
+from sandbox import ROOT, RUNS_DIR, ParamError
 
 ALLOWED_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 TOOLS_DIR = Path(os.environ.get("RUNNER_TOOLS_DIR", ROOT / "tools"))
@@ -67,14 +67,23 @@ def list_tools(platform: str | None = None):
     return tools
 
 
+@app.get("/runs")
+def list_runs():
+    return {"runs": manager.list_runs_newest_first()}
+
+
 @app.post("/runs", status_code=201)
 def create_run(req: RunRequest):
     if req.platform not in PLATFORMS:
         raise HTTPException(400, f"Unknown platform: {req.platform}")
     if not req.tools:
         raise HTTPException(400, "No tools selected")
+    seen_ids: set[str] = set()
     known = {m["id"]: m for m in load_manifests()}
     for t in req.tools:
+        if t.id in seen_ids:
+            raise HTTPException(400, f"Duplicate tool in run: {t.id}")
+        seen_ids.add(t.id)
         manifest = known.get(t.id)
         if manifest is None:
             raise HTTPException(400, f"Unknown tool: {t.id}")
@@ -95,25 +104,37 @@ def get_run(run_id: str):
 @app.post("/runs/{run_id}/stop")
 def stop_run(run_id: str):
     get_run_or_404(run_id)
-    return manager.stop_run(run_id).to_dict()
+    stopped = manager.stop_run(run_id)
+    if stopped is None:
+        raise HTTPException(404, "Run not found")
+    return stopped.to_dict()
 
 
 @app.get("/runs/{run_id}/artifacts")
 def list_artifacts(run_id: str):
     run = get_run_or_404(run_id)
-    return [
-        {"tool_id": tid, "name": name, "size": path.stat().st_size}
-        for (tid, name), path in run.files.items()
-    ]
+    with run.lock:
+        items = list(run.files.items())
+    results = []
+    for (tid, name), path in items:
+        resolved = path.resolve()
+        if resolved.is_file():
+            results.append({"tool_id": tid, "name": name, "size": resolved.stat().st_size})
+    return results
 
 
 @app.get("/runs/{run_id}/artifacts/{tool_id}/{name:path}")
 def download_artifact(run_id: str, tool_id: str, name: str):
     run = get_run_or_404(run_id)
-    path = run.files.get((tool_id, name))  # only files we recorded can be served
-    if path is None or not path.is_file():
+    with run.lock:
+        path = run.files.get((tool_id, name))
+    expected_root = (RUNS_DIR / run_id / tool_id).resolve()
+    if path is None:
         raise HTTPException(404, "Artifact not found")
-    return FileResponse(path, filename=Path(name).name)
+    resolved = path.resolve()
+    if not resolved.is_relative_to(expected_root) or not resolved.is_file():
+        raise HTTPException(404, "Artifact not found")
+    return FileResponse(resolved, filename=Path(name).name)
 
 
 @app.websocket("/ws/runs/{run_id}")
@@ -129,8 +150,8 @@ async def run_events(ws: WebSocket, run_id: str):
         return
     sent = 0
     try:
-        while True:  # replays history, so late joiners see everything
-            batch = run.events[sent:]
+        while True:
+            batch = run.get_events_since(sent)
             for event in batch:
                 await ws.send_json(event)
             sent += len(batch)

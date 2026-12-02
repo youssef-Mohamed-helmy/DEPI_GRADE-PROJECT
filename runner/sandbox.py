@@ -1,24 +1,51 @@
-from pathlib import Path
+import re
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parent.parent
 SANDBOX = (ROOT / "sandbox").resolve()
 RUNS_DIR = SANDBOX / "runs"
 RUNS_DIR.mkdir(parents=True, exist_ok=True)
-(RUNS_DIR / ".gitignore").write_text("*\n")  # run output never gets committed
+(RUNS_DIR / ".gitignore").write_text("*\n", encoding="utf-8")
+
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:(?:[\\/]|$)")
 
 
 class ParamError(ValueError):
     """A run parameter is missing, malformed or outside the sandbox."""
 
 
+def _looks_like_windows_path(raw: str) -> bool:
+    if _WINDOWS_DRIVE_RE.match(raw):
+        return True
+    if raw.startswith(("\\\\", "//", "\\")):
+        return True
+    win = PureWindowsPath(raw)
+    return bool(win.drive or win.root)
+
+
 def resolve_in(base: Path, value, root: Path) -> Path:
-    path = Path(str(value))
+    raw = str(value)
+    if _looks_like_windows_path(raw):
+        raise ParamError(f"windows or non-portable path not allowed: {value}")
+
+    path = Path(raw)
     if not path.is_absolute():
         path = base / path
-    path = path.resolve()
-    if not path.is_relative_to(root):
+    resolved_root = root.resolve()
+    resolved_path = path.resolve()
+    if not resolved_path.is_relative_to(resolved_root):
         raise ParamError(f"path outside allowed folder: {value}")
-    return path
+    return resolved_path
+
+
+def _validate_choices(key: str, value, spec: dict) -> None:
+    choices = spec.get("choices")
+    if choices is None:
+        return
+    if not isinstance(choices, (list, tuple, set)):
+        raise ParamError(f"invalid choices definition for param: {key}")
+    if value not in choices:
+        raise ParamError(f"{key} must be one of {list(choices)}")
 
 
 def build_args(manifest: dict, supplied: dict, out_dir: Path) -> list[str]:
@@ -44,17 +71,23 @@ def build_args(manifest: dict, supplied: dict, out_dir: Path) -> list[str]:
         ptype = spec.get("type", "string")
         flag = "--" + key.replace("_", "-")
         if ptype == "bool":
+            if not isinstance(value, bool):
+                raise ParamError(f"{key} must be a boolean")
+            _validate_choices(key, value, spec)
             if value:
                 args.append(flag)
             continue
         if ptype == "path":
+            _validate_choices(key, value, spec)
             if key.startswith("output"):  # outputs must stay in the run folder
                 value = resolve_in(out_dir, value, out_dir)
             else:  # inputs must stay in the sandbox
                 value = resolve_in(SANDBOX, value, SANDBOX)
-        elif ptype == "number" and (
-            isinstance(value, bool) or not isinstance(value, (int, float))
-        ):
-            raise ParamError(f"{key} must be a number")
+        elif ptype == "number":
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ParamError(f"{key} must be a number")
+            _validate_choices(key, value, spec)
+        else:
+            _validate_choices(key, value, spec)
         args += [flag, str(value)]
     return args
