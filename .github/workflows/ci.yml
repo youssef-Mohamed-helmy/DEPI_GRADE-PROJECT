@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.11"] # تم التعديل هنا بناءً على طلب زميلك
+        python-version: ["3.11"]
 
     steps:
       - uses: actions/checkout@v4
