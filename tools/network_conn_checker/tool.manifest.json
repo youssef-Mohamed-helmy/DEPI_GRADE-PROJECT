@@ -1,0 +1,23 @@
+{
+  "id": "network_conn_checker",
+  "name": "Windows Network Connection Checker",
+  "platforms": ["windows"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    {
+      "key": "protocol",
+      "type": "string",
+      "required": false,
+      "default": "all",
+      "choices": ["tcp", "udp", "all"]
+    },
+    {
+      "key": "output",
+      "type": "path",
+      "required": false,
+      "default": "connections.json"
+    }
+  ],
+  "outputs": ["log_stream", "files"]
+}
