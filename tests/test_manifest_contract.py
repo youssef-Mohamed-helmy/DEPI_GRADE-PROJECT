@@ -1,5 +1,6 @@
 from tests.validate_manifests import discover_manifests, validate_manifest
 
+
 def test_every_tool_has_a_manifest():
     manifests = discover_manifests()
     assert manifests, "No tool.manifest.json found under tools/*/"

@@ -1,14 +1,14 @@
-import json
 import os
-import pytest
+
 import httpx
+import pytest
 
 BASE = os.environ.get("RUNNER_BASE_URL", "http://127.0.0.1:8000")
 
 def _runner_available():
     try:
         return httpx.get(f"{BASE}/health", timeout=1.0).status_code == 200
-    except Exception:
+    except Exception: # noqa: BLE001
         return False
 
 pytestmark = [

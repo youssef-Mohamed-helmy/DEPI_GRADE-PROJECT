@@ -4,6 +4,7 @@ from pathlib import Path
 
 ALLOWED_PLATFORMS = {"windows", "linux", "android"}
 ALLOWED_PARAM_TYPES = {"path", "string", "number", "bool"}
+ALLOWED_OUTPUTS = {"log_stream", "files"}
 REQUIRED_TOP_LEVEL = {"id", "name", "platforms", "entrypoint", "runtime", "params", "outputs"}
 REQUIRED_PARAM_FIELDS = {"key", "type", "required"}
 
@@ -32,6 +33,9 @@ def validate_manifest(manifest_path: Path) -> list[str]:
 
     if data.get("id") != tool_dir_name:
         errors.append(f"{manifest_path}: id '{data.get('id')}' != folder '{tool_dir_name}'")
+        
+    if not isinstance(data.get("name"), str) or not data.get("name").strip():
+        errors.append(f"{manifest_path}: 'name' must be a non-empty string")
 
     platforms = data.get("platforms")
     if not isinstance(platforms, list) or not platforms:
@@ -45,6 +49,14 @@ def validate_manifest(manifest_path: Path) -> list[str]:
         errors.append(f"{manifest_path}: entrypoint must be 'main.py'")
     if data.get("runtime") != "python3":
         errors.append(f"{manifest_path}: runtime must be 'python3'")
+
+    outputs = data.get("outputs")
+    if not isinstance(outputs, list) or not outputs:
+        errors.append(f"{manifest_path}: 'outputs' must be a non-empty list")
+    else:
+        bad_outputs = set(outputs) - ALLOWED_OUTPUTS
+        if bad_outputs:
+            errors.append(f"{manifest_path}: invalid outputs {sorted(bad_outputs)}")
 
     params = data.get("params")
     if not isinstance(params, list):
@@ -64,6 +76,8 @@ def validate_manifest(manifest_path: Path) -> list[str]:
         if not isinstance(key, str) or not key:
             errors.append(f"{manifest_path}: params[{idx}].key must be a non-empty string")
             continue
+        if not key.replace("_", "").isalnum() or key != key.lower():
+            errors.append(f"{manifest_path}: params[{idx}].key '{key}' must be snake_case lowercase")
         if key in seen_keys:
             errors.append(f"{manifest_path}: duplicate param key '{key}'")
         seen_keys.add(key)
@@ -71,16 +85,19 @@ def validate_manifest(manifest_path: Path) -> list[str]:
         ptype = param["type"]
         if ptype not in ALLOWED_PARAM_TYPES:
             errors.append(f"{manifest_path}: param '{key}' has invalid type '{ptype}'")
+            
         if not isinstance(param["required"], bool):
             errors.append(f"{manifest_path}: param '{key}' required must be boolean")
+            
         if "choices" in param and not isinstance(param["choices"], list):
             errors.append(f"{manifest_path}: param '{key}' choices must be a list")
+            
         if ptype == "bool" and "default" in param and not isinstance(param["default"], bool):
             errors.append(f"{manifest_path}: bool param '{key}' default must be bool")
+            
+        if ptype == "number" and "default" in param and isinstance(param["default"], bool):
+            errors.append(f"{manifest_path}: number param '{key}' default cannot be bool")
 
-    outputs = data.get("outputs")
-    if not isinstance(outputs, list) or not outputs:
-        errors.append(f"{manifest_path}: 'outputs' must be a non-empty list")
     return errors
 
 def main() -> int:

@@ -1,4 +1,5 @@
 import pytest
+
 from tests.fake_events import make_event, scripted_run_events
 
 REQUIRED_FIELDS = {"ts", "run_id", "tool_id", "type", "level", "message"}

@@ -1,4 +1,3 @@
-import json
 import time
 from typing import Any
 
@@ -26,7 +25,8 @@ def scripted_run_events(run_id: str, tool_ids: list[str]) -> list[dict[str, Any]
     for tid in tool_ids:
         events.append(make_event(run_id=run_id, tool_id=tid, type="status", message="running"))
         events.append(make_event(run_id=run_id, tool_id=tid, type="log", message=f"{tid} starting"))
-        events.append(make_event(run_id=run_id, tool_id=tid, type="artifact", message=f"{tid}/output.json"))
+        # التعديل هنا: شيلنا اسم الأداة من الرسالة عشان الـ Contract
+        events.append(make_event(run_id=run_id, tool_id=tid, type="artifact", message="output.json"))
         events.append(make_event(run_id=run_id, tool_id=tid, type="status", message="done"))
     events.append(make_event(run_id=run_id, tool_id=None, type="done", message="done"))
     return events
