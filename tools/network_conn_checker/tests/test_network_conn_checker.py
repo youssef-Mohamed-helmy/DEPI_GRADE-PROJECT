@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import socket
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,6 +40,7 @@ def test_manifest_matches_contract():
     ]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Requires Windows host")
 def test_network_conn_checker_good_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     mod = _load_main()
     artifacts_root = tmp_path / "artifacts"
@@ -56,6 +58,7 @@ def test_network_conn_checker_good_runs(tmp_path: Path, monkeypatch: pytest.Monk
             assert all(c["protocol"] == proto for c in payload["connections"])
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Requires Windows host")
 def test_network_conn_checker_handles_access_denied_pid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     mod = _load_main()
     artifacts_root = tmp_path / "artifacts"
@@ -85,18 +88,35 @@ def test_network_conn_checker_handles_access_denied_pid(tmp_path: Path, monkeypa
     assert any("4321" in err for err in payload["partial_errors"])
 
 
-def test_network_conn_checker_rejects_bad_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_network_conn_checker_rejects_non_windows(monkeypatch: pytest.MonkeyPatch):
+    mod = _load_main()
+    monkeypatch.setattr(mod.os, "name", "posix")
+    assert mod.main([]) == 1
+
+
+def test_network_conn_checker_rejects_invalid_protocol():
+    mod = _load_main()
+    with pytest.raises(SystemExit) as exc:
+        mod.build_parser().parse_args(["--protocol", "icmp"])
+    assert exc.value.code != 0
+
+    with pytest.raises(mod.ToolError):
+        mod.collect_connections(protocol="icmp")
+
+
+def test_network_conn_checker_rejects_bad_output_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     mod = _load_main()
     artifacts_root = tmp_path / "artifacts"
     run_out = artifacts_root / "network_conn_checker"
     monkeypatch.setattr(mod, "ARTIFACTS_ROOT", artifacts_root)
     monkeypatch.setenv("ORCHESTRATOR_ARTIFACTS_DIR", str(run_out))
 
-    with pytest.raises(SystemExit) as exc:
-        mod.main(["--protocol", "icmp"])
-    assert exc.value.code != 0
-
-    assert mod.main(["--output", "..\\bad.json"]) != 0
-
-    monkeypatch.setattr(mod.os, "name", "posix")
-    assert mod.main([]) != 0
+    with pytest.raises(mod.ToolError):
+        mod.resolve_output_path("../bad.json")
+    with pytest.raises(mod.ToolError):
+        mod.resolve_output_path("sub/../../bad.json")
+    if os.name == "nt":
+        with pytest.raises(mod.ToolError):
+            mod.resolve_output_path("..\\bad.json")
+    with pytest.raises(mod.ToolError):
+        mod.resolve_output_path(str(tmp_path / "outside.json"))

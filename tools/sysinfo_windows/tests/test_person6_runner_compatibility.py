@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import itertools
 import json
 import os
 import shutil
 import sys
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -41,7 +39,6 @@ def test_all_person6_windows_tools_run_through_runner_process_manager():
     ]
 
     manager = ProcessManager(ROOT / "tools")
-    manager._counter = itertools.count(int(time.time() * 1000) % 1_000_000_000)
     run = manager.start_run("windows", requests, manifests)
     assert run.finished.wait(timeout=45), "Person 6 tools did not finish through Runner ProcessManager"
 

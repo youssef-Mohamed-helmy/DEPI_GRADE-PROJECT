@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,7 @@ def test_manifest_matches_contract():
     ]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Requires Windows host")
 def test_persistence_checker_good_run_subset_and_full(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     mod = _load_main()
     artifacts_root = tmp_path / "artifacts"
@@ -50,21 +52,7 @@ def test_persistence_checker_good_run_subset_and_full(tmp_path: Path, monkeypatc
     assert isinstance(full["tasks"], list)
 
 
-def test_persistence_checker_rejects_invalid_sections_and_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    mod = _load_main()
-    artifacts_root = tmp_path / "artifacts"
-    run_out = artifacts_root / "persistence_checker"
-    monkeypatch.setattr(mod, "ARTIFACTS_ROOT", artifacts_root)
-    monkeypatch.setenv("ORCHESTRATOR_ARTIFACTS_DIR", str(run_out))
-
-    assert mod.main(["--sections", "registry,unknown"]) != 0
-    assert mod.main(["--sections", " , "]) != 0
-    assert mod.main(["--output", "..\\escape.json"]) != 0
-
-    monkeypatch.setattr(mod.os, "name", "posix")
-    assert mod.main([]) != 0
-
-
+@pytest.mark.skipif(os.name != "nt", reason="Requires Windows host")
 def test_persistence_checker_records_partial_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     mod = _load_main()
     artifacts_root = tmp_path / "artifacts"
@@ -80,3 +68,36 @@ def test_persistence_checker_records_partial_errors(tmp_path: Path, monkeypatch:
     assert mod.main(["--sections", "tasks", "--output", "tasks_denied.json"]) == 0
     payload = json.loads((run_out / "tasks_denied.json").read_text(encoding="utf-8"))
     assert payload["partial_errors"] == ["tasks_schtasks: Access is denied"]
+
+
+def test_persistence_checker_rejects_non_windows(monkeypatch: pytest.MonkeyPatch):
+    mod = _load_main()
+    monkeypatch.setattr(mod.os, "name", "posix")
+    assert mod.main([]) == 1
+
+
+def test_persistence_checker_rejects_invalid_sections():
+    mod = _load_main()
+    assert mod.parse_sections("registry,startup,registry") == ["registry", "startup"]
+    with pytest.raises(mod.ToolError):
+        mod.parse_sections("registry,unknown")
+    with pytest.raises(mod.ToolError):
+        mod.parse_sections(" , ")
+
+
+def test_persistence_checker_rejects_bad_output_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    mod = _load_main()
+    artifacts_root = tmp_path / "artifacts"
+    run_out = artifacts_root / "persistence_checker"
+    monkeypatch.setattr(mod, "ARTIFACTS_ROOT", artifacts_root)
+    monkeypatch.setenv("ORCHESTRATOR_ARTIFACTS_DIR", str(run_out))
+
+    with pytest.raises(mod.ToolError):
+        mod.resolve_output_path("../escape.json")
+    with pytest.raises(mod.ToolError):
+        mod.resolve_output_path("sub/../../escape.json")
+    if os.name == "nt":
+        with pytest.raises(mod.ToolError):
+            mod.resolve_output_path("..\\escape.json")
+    with pytest.raises(mod.ToolError):
+        mod.resolve_output_path(str(tmp_path / "outside.json"))

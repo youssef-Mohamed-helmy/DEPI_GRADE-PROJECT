@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,7 @@ def test_manifest_matches_contract():
     ]
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Requires Windows host")
 def test_sysinfo_windows_good_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     mod = _load_main()
     artifacts_root = tmp_path / "artifacts"
@@ -50,6 +52,7 @@ def test_sysinfo_windows_good_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert payload["memory"]["total_bytes"] > 0
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Requires Windows host")
 def test_sysinfo_windows_partial_error_does_not_crash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     mod = _load_main()
     artifacts_root = tmp_path / "artifacts"
@@ -67,15 +70,25 @@ def test_sysinfo_windows_partial_error_does_not_crash(tmp_path: Path, monkeypatc
     assert any("CIM unavailable" in err for err in payload["partial_errors"])
 
 
-def test_sysinfo_windows_rejects_traversal_and_non_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_sysinfo_windows_rejects_non_windows(monkeypatch: pytest.MonkeyPatch):
+    mod = _load_main()
+    monkeypatch.setattr(mod.os, "name", "posix")
+    assert mod.main([]) == 1
+
+
+def test_sysinfo_windows_rejects_bad_output_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     mod = _load_main()
     artifacts_root = tmp_path / "artifacts"
     run_out = artifacts_root / "sysinfo_windows"
     monkeypatch.setattr(mod, "ARTIFACTS_ROOT", artifacts_root)
     monkeypatch.setenv("ORCHESTRATOR_ARTIFACTS_DIR", str(run_out))
 
-    assert mod.main(["--output", "..\\escape.json"]) != 0
-    assert mod.main(["--output", str(tmp_path / "outside.json")]) != 0
-
-    monkeypatch.setattr(mod.os, "name", "posix")
-    assert mod.main([]) != 0
+    with pytest.raises(mod.ToolError):
+        mod.resolve_output_path("../escape.json")
+    with pytest.raises(mod.ToolError):
+        mod.resolve_output_path("sub/../../escape.json")
+    if os.name == "nt":
+        with pytest.raises(mod.ToolError):
+            mod.resolve_output_path("..\\escape.json")
+    with pytest.raises(mod.ToolError):
+        mod.resolve_output_path(str(tmp_path / "outside.json"))
