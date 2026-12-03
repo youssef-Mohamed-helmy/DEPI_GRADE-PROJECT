@@ -21,11 +21,15 @@ def validate_manifest(manifest_path: Path) -> list[str]:
     tool_dir_name = manifest_path.parent.name
     try:
         raw = manifest_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        return [f"{manifest_path}: file is not valid UTF-8 ({exc})"]
+    except OSError as e:
+        return [f"{manifest_path}: failed to read ({e})"]
+
+    try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         return [f"{manifest_path}: invalid JSON ({exc})"]
-    except OSError as e:
-        return [f"{manifest_path}: failed to read ({e})"]
 
     if not isinstance(data, dict):
         return [f"{manifest_path}: root must be a JSON object/dictionary"]
@@ -88,7 +92,7 @@ def validate_manifest(manifest_path: Path) -> list[str]:
             
         # فحص snake_case صارم
         if not re.match(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$", key):
-            errors.append(f"{manifest_path}: params[{idx}].key '{key}' must be strict snake_case (lowercase letters, numbers, single underscores)")
+            errors.append(f"{manifest_path}: params[{idx}].key '{key}' must be strict snake_case")
             
         if key in seen_keys:
             errors.append(f"{manifest_path}: duplicate param key '{key}'")
@@ -107,7 +111,6 @@ def validate_manifest(manifest_path: Path) -> list[str]:
             if not isinstance(choices, list):
                 errors.append(f"{manifest_path}: param '{key}' choices must be a list")
             else:
-                # التأكد إن الـ choices متوافقة مع النوع
                 for c in choices:
                     if ptype == "string" and not isinstance(c, str):
                         errors.append(f"{manifest_path}: param '{key}' choice '{c}' must be a string")
@@ -127,7 +130,6 @@ def validate_manifest(manifest_path: Path) -> list[str]:
             elif ptype == "bool" and not isinstance(default, bool):
                 errors.append(f"{manifest_path}: bool param '{key}' default must be bool")
 
-            # التأكد إن الـ default موجود ضمن الـ choices (تم دمج الشروط لحل مشكلة SIM102)
             if "choices" in param and isinstance(param["choices"], list) and default not in param["choices"]:
                 errors.append(f"{manifest_path}: param '{key}' default '{default}' is not in choices")
 

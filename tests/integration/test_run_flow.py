@@ -4,16 +4,19 @@ import httpx
 import pytest
 
 BASE = os.environ.get("RUNNER_BASE_URL", "http://127.0.0.1:8000")
+IS_CI = os.environ.get("CI") == "true" or os.environ.get("GITHUB_ACTIONS") == "true"
 
 def _runner_available():
     try:
         return httpx.get(f"{BASE}/health", timeout=1.0).status_code == 200
-    except Exception: # noqa: BLE001
+    except Exception:  # noqa: BLE001
         return False
 
+# في الـ CI، الاختبارات يجب أن تعمل (لن يتم تخطيها حتى لو فشل الاتصال مبدئياً، لتظهر الأخطاء)
+# محلياً، إذا لم يكن الـ Runner يعمل، سيتم التخطي.
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(not _runner_available(), reason="Runner not running"),
+    pytest.mark.skipif(not _runner_available() and not IS_CI, reason="Runner not running locally"),
 ]
 
 def test_tools_endpoint_returns_manifests():
