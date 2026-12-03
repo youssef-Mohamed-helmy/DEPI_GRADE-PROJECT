@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.10"]
+        python-version: ["3.11"] # تم التعديل هنا بناءً على طلب زميلك
 
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +35,22 @@ jobs:
         
       - name: Validate Manifests
         run: python tests/validate_manifests.py
-        
+
+      # تشغيل الـ Runner في الخلفية (لينكس)
+      - name: Start Runner (Ubuntu)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cd runner
+          python -m uvicorn main:app --host 127.0.0.1 --port 8000 &
+          sleep 5 # ننتظر 5 ثواني لحد ما يشتغل
+          
+      # تشغيل الـ Runner في الخلفية (ويندوز)
+      - name: Start Runner (Windows)
+        if: matrix.os == 'windows-latest'
+        run: |
+          cd runner
+          Start-Process python -ArgumentList "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000"
+          Start-Sleep -Seconds 5
+          
       - name: Run Pytest
         run: python -m pytest -q
