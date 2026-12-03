@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11"]
+
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r runner/requirements.txt
+          python -m pip install pytest ruff httpx
+          
+      - name: Lint with Ruff
+        run: python -m ruff check .
+        
+      - name: Validate Manifests
+        run: python tests/validate_manifests.py
+
+      # تشغيل الـ Runner مع Health Check (Ubuntu)
+      - name: Start Runner (Ubuntu)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cd runner
+          python -m uvicorn main:app --host 127.0.0.1 --port 8000 > runner.log 2>&1 &
+          echo "Waiting for Runner to start..."
+          for i in {1..15}; do
+            if curl -s http://127.0.0.1:8000/health > /dev/null; then
+              echo "Runner is up!"
+              exit 0
+            fi
+            echo "Attempt $i failed. Retrying in 2s..."
+            sleep 2
+          done
+          echo "Runner failed to start. Logs:"
+          cat runner.log
+          exit 1
+          
+      # تشغيل الـ Runner مع Health Check (Windows)
+      - name: Start Runner (Windows)
+        if: matrix.os == 'windows-latest'
+        run: |
+          cd runner
+          Start-Process python -ArgumentList "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000" -RedirectStandardOutput runner.log -RedirectStandardError runner.err.log
+          echo "Waiting for Runner to start..."
+          $maxAttempts = 15
+          for ($i=1; $i -le $maxAttempts; $i++) {
+              curl.exe -s -f http://127.0.0.1:8000/health
+              if ($LASTEXITCODE -eq 0) {
+                  echo "Runner is up!"
+                  exit 0
+              }
+              echo "Attempt $i failed. Retrying in 2s..."
+              Start-Sleep -Seconds 2
+          }
+          echo "Runner failed to start. Logs:"
+          Get-Content runner.log
+          Get-Content runner.err.log
+          exit 1
+          
+      - name: Run Pytest
+        run: python -m pytest -q
