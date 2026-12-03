@@ -5,7 +5,7 @@
   "entrypoint": "main.py",
   "runtime": "python3",
   "params": [
-    {"key": "output_format", "type": "string", "default": "json", "choices": ["json", "csv"]},
+    {"key": "output_format", "type": "string", "required": false, "default": "json", "choices": ["json", "csv"]},
     {"key": "output", "type": "path", "required": false}
   ],
   "outputs": ["log_stream", "files"]

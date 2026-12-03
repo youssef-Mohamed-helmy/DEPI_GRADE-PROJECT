@@ -7,7 +7,7 @@
   "params": [
     {"key": "target_dir", "type": "path", "required": true},
     {"key": "key", "type": "string", "required": true},
-    {"key": "ext", "type": "string", "default": ".enc"}
+    {"key": "ext", "type": "string", "required": false, "default": ".enc"}
   ],
   "outputs": ["log_stream", "files"]
 }
