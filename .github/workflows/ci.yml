@@ -44,54 +44,95 @@ jobs:
       - name: Validate manifests
         run: python tests/validate_manifests.py
 
-      - name: Start Runner (Ubuntu)
+      - name: Start Runner and Run Tests (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash
         run: |
           cd runner
-          nohup python -m uvicorn main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/runner.log" 2>&1 &
-          echo $! > "$RUNNER_TEMP/runner.pid"
-          echo "Waiting for Runner health endpoint..."
+          python -m uvicorn main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/runner.log" 2>&1 &
+          RUNNER_PID=$!
+
+          cleanup() {
+            kill "$RUNNER_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          echo "Waiting for Runner..."
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
               echo "Runner is healthy."
-              exit 0
+              break
             fi
+
+            if ! kill -0 "$RUNNER_PID" 2>/dev/null; then
+              echo "Runner process exited unexpectedly."
+              cat "$RUNNER_TEMP/runner.log"
+              exit 1
+            fi
+
+            if [ "$attempt" -eq 30 ]; then
+              echo "Runner health check timed out."
+              cat "$RUNNER_TEMP/runner.log"
+              exit 1
+            fi
+
             sleep 1
           done
-          echo "Runner failed to become healthy. Logs:"
-          cat "$RUNNER_TEMP/runner.log"
-          exit 1
 
-      - name: Start Runner (Windows)
+          cd ..
+          python -m pytest -q
+
+      - name: Start Runner and Run Tests (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $runnerDir = Join-Path $PWD 'runner'
           $stdout = Join-Path $env:RUNNER_TEMP 'runner.stdout.log'
           $stderr = Join-Path $env:RUNNER_TEMP 'runner.stderr.log'
-          $process = Start-Process -FilePath 'python' -ArgumentList @('-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', '8000') -WorkingDirectory $runnerDir -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
-          Write-Host "Runner PID: $($process.Id)"
-          $healthy = $false
-          for ($attempt = 1; $attempt -le 30; $attempt++) {
-            curl.exe -fsS http://127.0.0.1:8000/health --output NUL
-            if ($LASTEXITCODE -eq 0) {
-              $healthy = $true
-              break
+
+          $process = Start-Process -FilePath 'python' `
+            -ArgumentList @('-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', '8000') `
+            -WorkingDirectory $runnerDir `
+            -RedirectStandardOutput $stdout `
+            -RedirectStandardError $stderr `
+            -PassThru
+
+          try {
+            $healthy = $false
+
+            Write-Host "Waiting for Runner..."
+
+            for ($attempt = 1; $attempt -le 30; $attempt++) {
+              curl.exe -fsS http://127.0.0.1:8000/health --output NUL
+
+              if ($LASTEXITCODE -eq 0) {
+                $healthy = $true
+                break
+              }
+
+              if ($process.HasExited) {
+                throw "Runner exited unexpectedly with code $($process.ExitCode)"
+              }
+
+              Start-Sleep -Seconds 1
             }
-            Start-Sleep -Seconds 1
-          }
-          if (-not $healthy) {
-            Write-Host 'Runner failed to become healthy. Logs:'
-            if (Test-Path $stdout) { Get-Content $stdout }
-            if (Test-Path $stderr) { Get-Content $stderr }
-            exit 1
-          }
-          Write-Host 'Runner is healthy.'
 
-      - name: Run Pytest
-        run: python -m pytest -q
+            if (-not $healthy) {
+              throw "Runner health check timed out."
+            }
 
+            Write-Host "Runner is healthy. Starting tests..."
+            python -m pytest -q
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "Pytest failed with exit code $LASTEXITCODE"
+            }
+          }
+          finally {
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+            }
+          }
       - name: Upload Runner logs
         if: always()
         uses: actions/upload-artifact@v4
