@@ -1,0 +1,11 @@
+{
+  "id": "file_encryptor",
+  "name": "Secret Injection Probe",
+  "platforms": ["windows", "linux", "android"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    {"key": "key", "type": "string", "required": true}
+  ],
+  "outputs": ["log_stream", "files"]
+}

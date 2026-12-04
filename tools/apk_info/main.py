@@ -120,14 +120,11 @@ def extract_with_androguard(apk_path: Path):
 
     apk = APK(str(apk_path))
     certs: list[str] = []
-    try:
-        for cert in apk.get_certificates():
-            if hasattr(cert, "sha256") and cert.sha256:
-                val = cert.sha256.hex() if isinstance(cert.sha256, (bytes, bytearray)) else str(cert.sha256)
-                if val not in certs:
-                    certs.append(val)
-    except Exception:
-        pass
+    for cert in apk.get_certificates():
+        if hasattr(cert, "sha256") and cert.sha256:
+            val = cert.sha256.hex() if isinstance(cert.sha256, (bytes, bytearray)) else str(cert.sha256)
+            if val not in certs:
+                certs.append(val)
 
     if not certs:
         certs = extract_cert_sha256_from_apk(apk_path)
@@ -152,7 +149,7 @@ def extract_with_androguard(apk_path: Path):
 
 
 def extract_with_aapt(aapt_path: str, apk_path: Path):
-    res = subprocess.run([aapt_path, "dump", "badging", str(apk_path)], capture_output=True, text=True, timeout=30)
+    res = subprocess.run([aapt_path, "dump", "badging", str(apk_path)], check=False, capture_output=True, text=True, timeout=30)
     if res.returncode != 0:
         raise RuntimeError(f"aapt failed: {res.stderr.strip() or 'non-zero exit code'}")
 
@@ -195,7 +192,7 @@ def validate_complete_info(info: dict) -> None:
         raise ValueError("Incomplete APK metadata: missing 'activities'.")
 
     if not isinstance(info.get("permissions"), list):
-        raise ValueError("Incomplete APK metadata: invalid 'permissions' list.")
+        raise TypeError("Incomplete APK metadata: invalid 'permissions' list.")
 
 
 def main():
@@ -226,7 +223,7 @@ def main():
             json.dump(info, f, indent=2, ensure_ascii=False)
 
         print(f"[INFO] Saved APK info to {out_file}", flush=True)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - third-party APK parsers expose heterogeneous parse errors.
         print(f"[ERROR] {exc}", file=sys.stderr, flush=True)
         sys.exit(1)
 

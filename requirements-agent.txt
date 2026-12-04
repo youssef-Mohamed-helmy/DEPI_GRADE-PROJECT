@@ -1,0 +1,6 @@
+# Runtime dependencies for a trusted Windows/Linux execution Agent.
+httpx>=0.27,<1.0
+websockets>=13,<18
+cryptography>=42.0.0
+psutil>=5.9.0
+androguard>=4.1,<5

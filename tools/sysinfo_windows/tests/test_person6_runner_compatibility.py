@@ -3,19 +3,15 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-ROOT = Path(__file__).resolve().parents[3]
-RUNNER_DIR = ROOT / "runner"
-sys.path.insert(0, str(RUNNER_DIR))
-
 from process_manager import ProcessManager
 
 from sandbox import RUNS_DIR
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def _manifest(tool_id: str) -> dict:
