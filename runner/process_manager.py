@@ -1,3 +1,4 @@
+import json
 import os
 import signal
 import subprocess
@@ -6,6 +7,8 @@ import threading
 import time
 import uuid
 from pathlib import Path
+
+import psutil
 
 from sandbox import RUNS_DIR, ParamError, build_args
 
@@ -41,36 +44,63 @@ def _sanitize_text(text: str, secrets: list[str]) -> str:
 def terminate(proc: subprocess.Popen) -> None:
     if proc.poll() is not None:
         return
+    if os.name == "nt":
+        # terminate() would kill only the tool itself; /T takes its children with it
+        subprocess.run(
+            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+            capture_output=True,
+            check=False,
+        )
+        try:
+            proc.wait(KILL_GRACE)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        return
+
+    # POSIX: the tool is its own process group (start_new_session=True)
     try:
-        if os.name != "nt" and proc.pid:
-            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-        else:
-            proc.terminate()
+        os.killpg(proc.pid, signal.SIGTERM)
     except ProcessLookupError:
         return
     except OSError:
         proc.terminate()
-
     try:
         proc.wait(KILL_GRACE)
     except subprocess.TimeoutExpired:
+        pass
+    try:  # anything in the group that ignored SIGTERM, even if the tool already exited
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, OSError):
+        pass
+    try:
+        proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _pid_file() -> Path:
+    return RUNS_DIR / ".active_pids.json"  # looked up at call time so tests can redirect RUNS_DIR
+
+
+def _kill_tree(pid: int, created: float | None = None) -> None:
+    """Kill a process and its descendants (used for orphans of a dead Runner)."""
+    try:
+        root = psutil.Process(pid)
+        if created is not None and abs(root.create_time() - created) > 1:
+            return  # the PID was reused by an unrelated process
+        procs = [*root.children(recursive=True), root]
+    except psutil.Error:
+        return
+    for p in procs:
         try:
-            if os.name != "nt" and proc.pid:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            else:
-                subprocess.run(
-                    ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                    capture_output=True,
-                    check=False,
-                )
-                proc.kill()
-        except ProcessLookupError:
+            p.terminate()
+        except psutil.Error:
             pass
-        except OSError:
-            proc.kill()
+    _, alive = psutil.wait_procs(procs, timeout=KILL_GRACE)
+    for p in alive:
         try:
-            proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
+            p.kill()
+        except psutil.Error:
             pass
 
 
@@ -160,6 +190,49 @@ class ProcessManager:
         self.tools_dir = tools_dir
         self.runs: dict[str, Run] = {}
         self._slots = threading.BoundedSemaphore(MAX_CONCURRENT)
+        self._active: dict[str, float] = {}  # pid -> create_time of live tool processes
+        self._pid_lock = threading.Lock()
+
+    def _track(self, pid: int, add: bool) -> None:
+        with self._pid_lock:
+            if add:
+                try:
+                    self._active[str(pid)] = psutil.Process(pid).create_time()
+                except psutil.Error:
+                    return
+            else:
+                self._active.pop(str(pid), None)
+            self._write_pids(self._active)
+
+    @staticmethod
+    def _write_pids(data: dict) -> None:
+        try:
+            _pid_file().write_text(json.dumps(data), encoding="utf-8")
+        except OSError:
+            pass
+
+    def cleanup_orphans(self) -> None:
+        """Call once at startup: kill tool processes left by a Runner that crashed."""
+        try:
+            data = json.loads(_pid_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        for pid, created in data.items():
+            try:
+                _kill_tree(int(pid), float(created))
+            except (ValueError, TypeError):
+                pass
+        self._write_pids({})
+
+    def shutdown(self) -> None:
+        """Call when the Runner stops: never leave tool processes running."""
+        for run in list(self.runs.values()):
+            run.stop_requested = True
+            with run.lock:
+                procs = list(run.procs.values())
+            for proc in procs:
+                terminate(proc)
+        self._write_pids({})
 
     def list_runs_newest_first(self) -> list[dict]:
         runs_list = list(self.runs.values())
@@ -221,7 +294,11 @@ class ProcessManager:
 
     def _run_tool(self, run: Run, state: dict, manifest: dict, out_dir: Path, args: list[str]) -> None:
         with self._slots:
-            status = self._execute(run, state, manifest, out_dir, args)
+            try:
+                status = self._execute(run, state, manifest, out_dir, args)
+            except Exception as exc:  # noqa: BLE001  keep the run from hanging forever
+                run.emit("error", state["id"], f"runner error: {exc}", "error")
+                status = "error"
         with run.lock:
             state["status"] = status
         run.emit("status", state["id"], status)
@@ -244,8 +321,13 @@ class ProcessManager:
         tid = state["id"]
         if run.stop_requested:
             return "stopped"
-        entry = (self.tools_dir / tid / manifest["entrypoint"]).resolve()
-        if manifest.get("runtime") != "python3" or not entry.is_file():
+        tool_dir = (self.tools_dir / tid).resolve()
+        entry = (tool_dir / manifest["entrypoint"]).resolve()
+        if (
+            manifest.get("runtime") != "python3"
+            or not entry.is_relative_to(tool_dir)
+            or not entry.is_file()
+        ):
             run.emit("error", tid, "bad runtime or entrypoint", "error")
             return "error"
 
@@ -254,6 +336,7 @@ class ProcessManager:
         popen_kwargs: dict = {
             "cwd": str(out_dir),
             "env": child_env,
+            "stdin": subprocess.DEVNULL,
             "stdout": subprocess.PIPE,
             "stderr": subprocess.PIPE,
             "text": True,
@@ -272,6 +355,7 @@ class ProcessManager:
             run.emit("error", tid, f"could not start: {exc}", "error")
             return "error"
 
+        self._track(proc.pid, True)
         with run.lock:
             run.procs[tid] = proc
             state["status"] = "running"
@@ -290,17 +374,20 @@ class ProcessManager:
 
         def on_timeout():
             timed_out.set()
-            run.emit("log", tid, f"timeout after {TOOL_TIMEOUT}s, terminating", "error")
+            run.emit("error", tid, f"timeout after {TOOL_TIMEOUT}s, terminating", "error")
             terminate(proc)
 
         timer = threading.Timer(TOOL_TIMEOUT, on_timeout)
+        timer.daemon = True  # a pending timer must not delay Runner shutdown
         timer.start()
         exit_code = proc.wait()
         timer.cancel()
+        self._track(proc.pid, False)
         with run.lock:
             state["exit_code"] = exit_code
+        deadline = time.monotonic() + 3  # a leftover child holding the pipes must not hang the run
         for r in readers:
-            r.join()
+            r.join(timeout=max(0.0, deadline - time.monotonic()))
         with run.lock:
             run.procs.pop(tid, None)
 

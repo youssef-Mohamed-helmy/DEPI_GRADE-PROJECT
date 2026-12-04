@@ -16,7 +16,6 @@ import sandbox as sb
 
 
 def _write_tool(
-        
     tools_root: Path,
     tool_id: str,
     script_body: str,
@@ -97,17 +96,6 @@ def test_sandbox_windows_paths_on_linux_and_choices(tmp_path: Path):
         with pytest.raises(sb.ParamError):
             sb.resolve_in(sb.SANDBOX, bad_path, sb.SANDBOX)
 
-    # Symlink escape attempt must fail
-    outside_file = tmp_path / "outside_secret.txt"
-    outside_file.write_text("top secret", encoding="utf-8")
-    link_path = sb.SANDBOX / "escape_link.txt"
-    try:
-        link_path.symlink_to(outside_file)
-    except (OSError, NotImplementedError):
-        pytest.skip("Symlinks not permitted in this environment")
-    with pytest.raises(sb.ParamError):
-        sb.resolve_in(sb.SANDBOX, "escape_link.txt", sb.SANDBOX)
-
     manifest = {
         "id": "demo_tool",
         "params": [
@@ -122,6 +110,21 @@ def test_sandbox_windows_paths_on_linux_and_choices(tmp_path: Path):
     args = sb.build_args(manifest, {"protocol": "udp", "target_dir": "test_data"}, out_dir)
     assert "--protocol" in args and "udp" in args
     assert "--output-file" in args and str((out_dir / "report.json").resolve()) in args
+
+
+def test_symlink_cannot_escape_sandbox(tmp_path: Path):
+    # Fully temporary sandbox: never touches the project's real sandbox/ folder.
+    test_sandbox = tmp_path / "sandbox"
+    test_sandbox.mkdir()
+    outside_file = tmp_path / "outside_secret.txt"
+    outside_file.write_text("top secret", encoding="utf-8")
+    link_path = test_sandbox / "escape_link.txt"
+    try:
+        link_path.symlink_to(outside_file)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks not permitted in this environment")
+    with pytest.raises(sb.ParamError):
+        sb.resolve_in(test_sandbox, "escape_link.txt", test_sandbox)
 
 
 def test_env_vars_secret_redaction_artifacts_and_websocket(
@@ -286,3 +289,9 @@ time.sleep(30)
     to_id = r_to.json()["run_id"]
     final_to = _wait_for_finish(client, to_id, timeout=6.0)
     assert final_to["status"] == "error"
+    
+@pytest.mark.parametrize("bad", ["a\x00b", "..\\x", "a\\..\\..\\x", "", "   ", 5])
+def test_unsafe_or_malformed_paths_are_rejected(tmp_path: Path, bad):
+    manifest = {"params": [{"key": "source", "type": "path", "required": True}]}
+    with pytest.raises(sb.ParamError):
+        sb.build_args(manifest, {"source": bad}, tmp_path / "out")

@@ -1,3 +1,4 @@
+import math
 import re
 from pathlib import Path, PureWindowsPath
 
@@ -24,15 +25,19 @@ def _looks_like_windows_path(raw: str) -> bool:
 
 
 def resolve_in(base: Path, value, root: Path) -> Path:
-    raw = str(value)
-    if _looks_like_windows_path(raw):
+    if not isinstance(value, str):
+        raise ParamError("path must be a string")
+    if "\x00" in value or not value.strip():
+        raise ParamError("path is empty or contains invalid characters")
+    if _looks_like_windows_path(value):
         raise ParamError(f"windows or non-portable path not allowed: {value}")
 
-    path = Path(raw)
+    # a backslash must mean the same thing on every OS (never a filename on Linux)
+    path = Path(value.strip().replace("\\", "/"))
     if not path.is_absolute():
         path = base / path
     resolved_root = root.resolve()
-    resolved_path = path.resolve()
+    resolved_path = path.resolve()  # follows symlinks, so links cannot escape
     if not resolved_path.is_relative_to(resolved_root):
         raise ParamError(f"path outside allowed folder: {value}")
     return resolved_path
@@ -65,7 +70,9 @@ def build_args(manifest: dict, supplied: dict, out_dir: Path) -> list[str]:
             raise ParamError(f"missing required param: {key}")
         else:
             continue
-        if value in ("", None):
+        if value is None or value == "":
+            if key in supplied and spec.get("required"):
+                raise ParamError(f"{key} must not be empty")
             continue
 
         ptype = spec.get("type", "string")
@@ -84,10 +91,13 @@ def build_args(manifest: dict, supplied: dict, out_dir: Path) -> list[str]:
             else:  # inputs must stay in the sandbox
                 value = resolve_in(SANDBOX, value, SANDBOX)
         elif ptype == "number":
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
+            ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if not ok or not math.isfinite(value):
                 raise ParamError(f"{key} must be a number")
             _validate_choices(key, value, spec)
         else:
+            if not isinstance(value, str):
+                raise ParamError(f"{key} must be a string")
             _validate_choices(key, value, spec)
         args += [flag, str(value)]
     return args

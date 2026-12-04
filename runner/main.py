@@ -1,6 +1,8 @@
 import asyncio
 import json
+import logging
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
@@ -14,15 +16,43 @@ from sandbox import ROOT, RUNS_DIR, ParamError
 ALLOWED_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 TOOLS_DIR = Path(os.environ.get("RUNNER_TOOLS_DIR", ROOT / "tools"))
 PLATFORMS = {"windows", "linux", "android"}
+log = logging.getLogger("runner")
 
-app = FastAPI(title="Tool Orchestrator Runner")
+manager = ProcessManager(TOOLS_DIR)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    manager.cleanup_orphans()  # kill tools left behind by a Runner that crashed
+    yield
+    manager.shutdown()  # never leave tool processes running when the Runner stops
+
+
+app = FastAPI(title="Tool Orchestrator Runner", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-manager = ProcessManager(TOOLS_DIR)
+
+
+def _manifest_problem(data, folder: str) -> str | None:
+    """Only what the Runner needs in order not to crash; CI lint checks the rest."""
+    if not isinstance(data, dict):
+        return "manifest must be a JSON object"
+    if data.get("id") != folder:
+        return f"id must equal the folder name '{folder}'"
+    if not isinstance(data.get("platforms"), list):
+        return "platforms must be a list"
+    if not isinstance(data.get("entrypoint"), str):
+        return "entrypoint must be a string"
+    params = data.get("params", [])
+    if not isinstance(params, list) or not all(
+        isinstance(p, dict) and isinstance(p.get("key"), str) for p in params
+    ):
+        return "params must be a list of objects that each have a string key"
+    return None
 
 
 def load_manifests():
@@ -31,9 +61,15 @@ def load_manifests():
         if path.parent.name.startswith("_"):  # skip _template
             continue
         try:
-            manifests.append(json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, json.JSONDecodeError):
+            data = json.loads(path.read_text(encoding="utf-8-sig"))  # also accepts a BOM
+        except (OSError, ValueError) as exc:  # ValueError covers bad JSON and bad encoding
+            log.warning("skipping %s: %s", path, exc)
             continue  # a broken manifest must not crash the Runner
+        problem = _manifest_problem(data, path.parent.name)
+        if problem:
+            log.warning("skipping %s: %s", path, problem)
+            continue
+        manifests.append(data)
     return manifests
 
 
