@@ -1,5 +1,10 @@
-import argparse, os, shutil, subprocess, sys
+import argparse
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
+
 
 def resolve_out(out_arg: str, default_name: str) -> Path:
     name = out_arg.strip() if out_arg else default_name
@@ -44,13 +49,13 @@ def main():
         cmd = [adb, "logcat", "-d", "-t", str(args.lines)]
         if args.tag:
             cmd.extend(["-s", f"{args.tag}:V"])
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        res = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=20)
         if res.returncode != 0:
             err = res.stderr.strip() or res.stdout.strip() or f"adb logcat exited with code {res.returncode}"
             raise RuntimeError(f"adb logcat failed: {err}")
         out_file.write_text(res.stdout, encoding="utf-8")
         print(f"[INFO] Logcat saved to {out_file}", flush=True)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - turn ADB and filesystem failures into a clear CLI error.
         print(f"[ERROR] {exc}", file=sys.stderr, flush=True)
         sys.exit(1)
 

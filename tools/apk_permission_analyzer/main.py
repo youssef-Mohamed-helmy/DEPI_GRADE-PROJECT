@@ -1,4 +1,11 @@
-import argparse, json, os, re, shutil, subprocess, sys, zipfile
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
 from pathlib import Path
 
 DANGEROUS_PERMISSIONS = {
@@ -89,7 +96,7 @@ def extract_perms(apk_path: Path) -> list[str]:
     aapt = find_aapt()
     if not aapt:
         raise RuntimeError("Neither androguard nor aapt/aapt2 is available.")
-    res = subprocess.run([aapt, "dump", "permissions", str(apk_path)], capture_output=True, text=True, timeout=30)
+    res = subprocess.run([aapt, "dump", "permissions", str(apk_path)], check=False, capture_output=True, text=True, timeout=30)
     if res.returncode != 0:
         raise RuntimeError(f"aapt dump permissions failed: {res.stderr.strip() or res.returncode}")
     out = []
@@ -116,7 +123,7 @@ def main():
         data = {"apk_file": apk_path.name, "total_permissions_found": len(perms), "risky_permissions_count": len(risks), "risk_level": "HIGH" if any(x["severity"] == "HIGH" for x in risks) else ("MEDIUM" if risks else "LOW"), "all_permissions": perms, "risky_permissions": risks}
         out_file.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"[INFO] Analysis complete. Risk Level: {data['risk_level']}. Output saved to {out_file}", flush=True)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - report parser, ADB-tooling, and filesystem failures to the CLI.
         print(f"[ERROR] {exc}", file=sys.stderr, flush=True)
         sys.exit(1)
 

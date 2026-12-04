@@ -1,0 +1,9 @@
+{
+  "id": "env_probe",
+  "name": "Runner Environment Probe",
+  "platforms": ["windows", "linux", "android"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [],
+  "outputs": ["log_stream", "files"]
+}

@@ -1,5 +1,11 @@
-import argparse, json, os, shutil, subprocess, sys
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
+
 
 def resolve_out(out_arg: str, default_name: str) -> Path:
     name = out_arg.strip() if out_arg else default_name
@@ -28,7 +34,7 @@ def find_adb():
     return None
 
 def verify_device(adb: str) -> str:
-    res = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=10)
+    res = subprocess.run([adb, "devices"], check=False, capture_output=True, text=True, timeout=10)
     if res.returncode != 0:
         raise RuntimeError(f"Failed to query ADB devices: {res.stderr.strip() or res.returncode}")
     print(f"[INFO] ADB devices output:\n{res.stdout.strip()}", flush=True)
@@ -45,7 +51,7 @@ def verify_device(adb: str) -> str:
     raise RuntimeError("No authorized ADB device ready; found: " + ", ".join(f"{s} ({st})" for s, st in devs))
 
 def sh(adb: str, serial: str, cmd: list[str]) -> str:
-    res = subprocess.run([adb, "-s", serial, "shell", *cmd], capture_output=True, text=True, timeout=10)
+    res = subprocess.run([adb, "-s", serial, "shell", *cmd], check=False, capture_output=True, text=True, timeout=10)
     if res.returncode != 0:
         raise RuntimeError(f"ADB shell failed ({' '.join(cmd)}): {res.stderr.strip() or res.returncode}")
     return res.stdout.strip()
@@ -104,7 +110,7 @@ def main():
         info = {"connected": True, "serial": serial, "model": model, "brand": brand, "android_version": ver, "sdk_version": sdk, "build_fingerprint": fp, "cpu": get_cpu(adb, serial), "ram": get_ram(adb, serial), "storage": get_storage(adb, serial)}
         out_file.write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"[INFO] Saved device info to {out_file}", flush=True)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - report any ADB/parser/filesystem failure as a CLI error.
         print(f"[ERROR] {exc}", file=sys.stderr, flush=True)
         sys.exit(1)
 

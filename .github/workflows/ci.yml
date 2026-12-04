@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**', 'fix/**', 'integration/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ['3.11']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            runner/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r runner/requirements.txt
+
+      - name: Lint with Ruff
+        run: python -m ruff check .
+
+      - name: Validate manifests
+        run: python tests/validate_manifests.py
+
+      - name: Start Runner (Ubuntu)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd runner
+          nohup python -m uvicorn main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/runner.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/runner.pid"
+          echo "Waiting for Runner health endpoint..."
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
+              echo "Runner is healthy."
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Runner failed to become healthy. Logs:"
+          cat "$RUNNER_TEMP/runner.log"
+          exit 1
+
+      - name: Start Runner (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $runnerDir = Join-Path $PWD 'runner'
+          $stdout = Join-Path $env:RUNNER_TEMP 'runner.stdout.log'
+          $stderr = Join-Path $env:RUNNER_TEMP 'runner.stderr.log'
+          $process = Start-Process -FilePath 'python' -ArgumentList @('-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', '8000') -WorkingDirectory $runnerDir -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+          Write-Host "Runner PID: $($process.Id)"
+          $healthy = $false
+          for ($attempt = 1; $attempt -le 30; $attempt++) {
+            curl.exe -fsS http://127.0.0.1:8000/health --output NUL
+            if ($LASTEXITCODE -eq 0) {
+              $healthy = $true
+              break
+            }
+            Start-Sleep -Seconds 1
+          }
+          if (-not $healthy) {
+            Write-Host 'Runner failed to become healthy. Logs:'
+            if (Test-Path $stdout) { Get-Content $stdout }
+            if (Test-Path $stderr) { Get-Content $stderr }
+            exit 1
+          }
+          Write-Host 'Runner is healthy.'
+
+      - name: Run Pytest
+        run: python -m pytest -q
+
+      - name: Upload Runner logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runner-logs-${{ matrix.os }}
+          path: ${{ runner.temp }}/runner*.log
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend typecheck and production build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: TypeScript check
+        run: npm run typecheck
+      - name: ESLint
+        run: npm run lint
+      - name: Build Next.js
+        run: npm run build

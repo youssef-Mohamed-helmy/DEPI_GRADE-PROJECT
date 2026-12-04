@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: orbit-control-plane
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: ORBIT_CLOUD_MODE
+        value: "true"
+      - key: ORBIT_ACCESS_PASSWORD
+        sync: false
+      - key: ORBIT_SESSION_SECRET
+        generateValue: true
+      - key: ORBIT_AGENT_TOKEN
+        generateValue: true
+      - key: ORBIT_ALLOWED_ORIGINS
+        sync: false
+      - key: ORBIT_MAX_ARTIFACT_BYTES
+        value: "20971520"

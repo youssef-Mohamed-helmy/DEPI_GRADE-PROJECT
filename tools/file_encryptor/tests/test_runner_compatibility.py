@@ -1,23 +1,17 @@
 from __future__ import annotations
 
-import itertools
 import json
 import socket
-import sys
-import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
-ROOT = Path(__file__).resolve().parents[3]
-RUNNER_DIR = ROOT / "runner"
-sys.path.insert(0, str(RUNNER_DIR))
-
 from process_manager import ProcessManager
 
 from sandbox import RUNS_DIR
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def _manifest(tool_id: str) -> dict:
@@ -61,7 +55,6 @@ def test_all_person4_tools_run_and_publish_artifacts_through_current_runner(monk
     ]
 
     manager = ProcessManager(ROOT / "tools")
-    manager._counter = itertools.count(int(time.time() * 1000) % 1_000_000_000)
     run = manager.start_run("linux", requests, manifests)
     assert run.finished.wait(timeout=20), "Person 4 tools did not finish through Runner ProcessManager"
 
