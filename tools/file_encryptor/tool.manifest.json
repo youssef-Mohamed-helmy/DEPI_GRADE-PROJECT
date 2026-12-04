@@ -1,0 +1,13 @@
+{
+  "id": "file_encryptor",
+  "name": "File Encryptor (Non-Destructive Test)",
+  "platforms": ["windows", "linux"],
+  "entrypoint": "main.py",
+  "runtime": "python3",
+  "params": [
+    {"key": "target_dir", "type": "path", "required": true},
+    {"key": "key", "type": "string", "required": true},
+    {"key": "ext", "type": "string", "required": false, "default": ".enc"}
+  ],
+  "outputs": ["log_stream", "files"]
+}

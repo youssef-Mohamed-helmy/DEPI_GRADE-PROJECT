@@ -1,0 +1,2 @@
+Person 4 sample file for a non-destructive local security-tool test.
+The original file must remain unchanged after the encryption simulation.

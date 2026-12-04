@@ -8,3 +8,12 @@ sandbox/*
 !sandbox/.gitkeep
 .DS_Store
 .vscode/
+# Person 4 generated outputs / Python test cache
+artifacts/
+__pycache__/
+.pytest_cache/
+
+# Allow only committed synthetic test fixtures under sandbox/test_data
+!sandbox/test_data/
+!sandbox/test_data/README.md
+!sandbox/test_data/sample.txt
